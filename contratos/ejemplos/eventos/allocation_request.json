@@ -1,0 +1,12 @@
+{
+  "message_id": "req-2-0001",
+  "type": "allocation_request",
+  "node_id": 2,
+  "lamport": 121,
+  "ts": "2026-11-25T14:03:11.123456+00:00",
+  "payload": {
+    "recurso": "cpu_cores",
+    "cantidad": 1,
+    "lote": "prueba-concurrencia-01"
+  }
+}

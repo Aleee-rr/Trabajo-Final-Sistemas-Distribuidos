@@ -1,0 +1,11 @@
+{
+  "message_id": "c7a1e9b0-52d4-4f38-a6c1-0b9d8e7f6a21",
+  "type": "node_down",
+  "node_id": 3,
+  "lamport": 204,
+  "ts": "2026-11-25T14:20:40.310987+00:00",
+  "payload": {
+    "node_id": 1,
+    "ultima_metrica": 1764080405.87
+  }
+}

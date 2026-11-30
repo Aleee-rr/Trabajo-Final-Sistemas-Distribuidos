@@ -1,0 +1,12 @@
+{
+  "message_id": "9b0e7c1d-3f10-4e0a-8f6a-1c5d2b7a4e33",
+  "type": "allocation_request",
+  "node_id": 2,
+  "lamport": 130,
+  "ts": "2026-11-25T14:10:02.004512+00:00",
+  "payload": {
+    "recurso": "memoria_mb",
+    "cantidad": 256,
+    "falla_en_paso": 3
+  }
+}

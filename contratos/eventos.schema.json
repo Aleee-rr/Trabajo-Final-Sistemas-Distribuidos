@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Aleee-rr/Trabajo-Final-Sistemas-Distribuidos/contratos/eventos.schema.json",
+  "title": "Evento del broker (RabbitMQ)",
+  "description": "Sobre (envelope) común de todos los eventos publicados en las colas `metrics`, `allocations` y `failover`. El campo `type` es el discriminador que determina la forma de `payload`. Un evento es un objeto JSON UTF-8 publicado con `content_type=application/json`, `delivery_mode=2` (persistente) y la propiedad AMQP `message_id` igual al campo `message_id` del cuerpo.",
+  "oneOf": [
+    { "$ref": "#/$defs/AllocationRequest" },
+    { "$ref": "#/$defs/Metrics" },
+    { "$ref": "#/$defs/NodeDown" }
+  ],
+  "$defs": {
+    "Envelope": {
+      "type": "object",
+      "required": ["message_id", "type", "node_id", "lamport", "ts", "payload"],
+      "properties": {
+        "message_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador único del mensaje (UUID v4 generado por el productor, o clave de idempotencia aportada por el cliente). Es la clave de deduplicación en el consumidor."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["allocation_request", "metrics", "node_down"],
+          "description": "Tipo de evento; discriminador de `payload`."
+        },
+        "node_id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Nodo que PRODUCE el evento (en `node_down` es el líder que detectó la caída, no el nodo caído)."
+        },
+        "lamport": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Valor del reloj lógico de Lamport del productor al emitir el evento. Define el orden causal: los consumidores ordenan por (lamport, node_id)."
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Instante de creación, ISO 8601 en UTC (p. ej. 2026-11-25T14:03:11.123456+00:00). Es informativo; el orden causal lo define `lamport`, no `ts`."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Contenido específico del tipo de evento."
+        }
+      }
+    },
+    "AllocationRequest": {
+      "title": "allocation_request",
+      "description": "Solicitud de asignación de recursos. Cola: `allocations`. Productor: coordinador líder (a partir de `POST /v1/assignments`). Consumidor: worker del coordinador líder, que ejecuta la Saga.",
+      "allOf": [
+        { "$ref": "#/$defs/Envelope" },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "allocation_request" },
+            "node_id": { "description": "Nodo origen de la solicitud (el agente que pidió la asignación) y nodo cuyo recurso se reserva." },
+            "payload": {
+              "type": "object",
+              "required": ["recurso", "cantidad"],
+              "additionalProperties": false,
+              "properties": {
+                "recurso": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Recurso solicitado: `cpu_cores`, `memoria_mb` o `ancho_banda_mbps`."
+                },
+                "cantidad": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "falla_en_paso": {
+                  "type": "integer",
+                  "enum": [1, 2, 3],
+                  "description": "Solo pruebas de caos: fuerza un fallo simulado en ese paso de la Saga."
+                },
+                "lote": {
+                  "type": "string",
+                  "description": "Etiqueta libre de la prueba."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Metrics": {
+      "title": "metrics",
+      "description": "Métricas de un agente. Cola: `metrics`. Productor: agente de borde (tras un `POST /v1/metrics` exitoso). Consumidor: worker del coordinador líder, que lo registra en `eventos_log`.",
+      "allOf": [
+        { "$ref": "#/$defs/Envelope" },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "metrics" },
+            "payload": {
+              "type": "object",
+              "required": ["cpu_pct", "mem_mb"],
+              "additionalProperties": false,
+              "properties": {
+                "cpu_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+                "mem_mb": { "type": "number", "minimum": 0 }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "NodeDown": {
+      "title": "node_down",
+      "description": "Aviso de que un nodo dejó de reportar métricas durante más de 15 s. Cola: `failover`. Productor: watchdog del coordinador líder (revisa cada 5 s; emite una sola vez por caída hasta que el nodo vuelva a reportar). Consumidor: worker del líder, que lo registra en `eventos_log` (no dispara reasignación automática).",
+      "allOf": [
+        { "$ref": "#/$defs/Envelope" },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "node_down" },
+            "payload": {
+              "type": "object",
+              "required": ["node_id", "ultima_metrica"],
+              "additionalProperties": false,
+              "properties": {
+                "node_id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Nodo que se considera caído."
+                },
+                "ultima_metrica": {
+                  "type": "number",
+                  "description": "Epoch UNIX (segundos) de la última métrica recibida de ese nodo."
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

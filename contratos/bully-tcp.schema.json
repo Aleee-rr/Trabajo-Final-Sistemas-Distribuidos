@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Aleee-rr/Trabajo-Final-Sistemas-Distribuidos/contratos/bully-tcp.schema.json",
+  "title": "Protocolo Bully sobre TCP (puerto 5050)",
+  "description": "Mensajes entre los procesos Bully (app/nodo.py). Transporte: una conexión TCP por petición; el cliente envía UNA línea JSON terminada en \\n y el servidor responde UNA línea JSON terminada en \\n y cierra. Timeout RPC: 3 s. Todo mensaje lleva `from`, `epoch` y `lamport`. Este esquema define dos raíces: `$defs/Peticion` y `$defs/Respuesta`.",
+  "$defs": {
+    "Comun": {
+      "type": "object",
+      "required": ["type", "from", "epoch", "lamport"],
+      "properties": {
+        "from": { "type": "integer", "minimum": 0, "description": "ID Bully del emisor (1, 2 o 3). 0 en consultas de administración (STATUS/ASSIGN desde la CLI)." },
+        "epoch": { "type": "integer", "minimum": 0, "description": "Época (epoch) del lease conocida por el emisor; la asigna MongoDB al adquirir el lease." },
+        "lamport": { "type": "integer", "minimum": 0, "description": "Reloj de Lamport del emisor." }
+      }
+    },
+    "Peticion": {
+      "oneOf": [
+        {
+          "title": "ELECTION",
+          "description": "Candidato pregunta a los nodos de ID mayor si están vivos. Respuesta: OK o REJECT(not_higher).",
+          "allOf": [{ "$ref": "#/$defs/Comun" }, { "properties": { "type": { "const": "ELECTION" } } }]
+        },
+        {
+          "title": "COORDINATOR",
+          "description": "El nuevo líder anuncia su lease. Respuesta: ACCEPT o REJECT.",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["token", "epoch"], "properties": { "type": { "const": "COORDINATOR" }, "token": { "type": "string", "minLength": 1, "description": "Token de fencing del lease (hex de UUID)." } } }
+          ]
+        },
+        {
+          "title": "HEARTBEAT",
+          "description": "Latido del líder cada 2 s; renueva la confianza de los seguidores. Mismo cuerpo y respuestas que COORDINATOR.",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["token", "epoch"], "properties": { "type": { "const": "HEARTBEAT" }, "token": { "type": "string", "minLength": 1 } } }
+          ]
+        },
+        {
+          "title": "PING",
+          "description": "Verificación de identidad (desafío). Respuesta: PONG con el mismo `challenge`.",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["challenge"], "properties": { "type": { "const": "PING" }, "challenge": { "type": "string", "minLength": 1 } } }
+          ]
+        },
+        {
+          "title": "PREEMPT",
+          "description": "Un nodo de ID mayor pide al líder actual (de ID menor) que ceda el liderazgo. Respuesta: YIELD o REJECT.",
+          "allOf": [{ "$ref": "#/$defs/Comun" }, { "properties": { "type": { "const": "PREEMPT" } } }]
+        },
+        {
+          "title": "STATUS",
+          "description": "Consulta de estado (administración). Respuesta: STATUS.",
+          "allOf": [{ "$ref": "#/$defs/Comun" }, { "properties": { "type": { "const": "STATUS" } } }]
+        },
+        {
+          "title": "ASSIGN",
+          "description": "Solicitud de asignación del Taller 1 (registra un evento de asignación con fencing). Respuesta: ASSIGNED, NOT_LEADER o REJECTED.",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["resource"], "properties": { "type": { "const": "ASSIGN" }, "resource": { "type": "string", "minLength": 1 } } }
+          ]
+        }
+      ]
+    },
+    "Respuesta": {
+      "oneOf": [
+        {
+          "title": "OK",
+          "description": "Hay un nodo de ID mayor vivo (respuesta a ELECTION).",
+          "allOf": [{ "$ref": "#/$defs/Comun" }, { "properties": { "type": { "const": "OK" } } }]
+        },
+        {
+          "title": "ACCEPT",
+          "description": "El anuncio/latido del líder es válido (lease verificado en MongoDB).",
+          "allOf": [{ "$ref": "#/$defs/Comun" }, { "properties": { "type": { "const": "ACCEPT" } } }]
+        },
+        {
+          "title": "YIELD",
+          "description": "El líder cede el liderazgo ante una preempción verificada.",
+          "allOf": [{ "$ref": "#/$defs/Comun" }, { "properties": { "type": { "const": "YIELD" } } }]
+        },
+        {
+          "title": "PONG",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["challenge"], "properties": { "type": { "const": "PONG" }, "challenge": { "type": "string" } } }
+          ]
+        },
+        {
+          "title": "REJECT",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            {
+              "required": ["reason"],
+              "properties": {
+                "type": { "const": "REJECT" },
+                "reason": {
+                  "type": "string",
+                  "enum": ["not_higher", "higher_id_alive", "invalid_lease", "mongo_unavailable", "unknown_peer", "lower_id", "peer_not_verified"],
+                  "description": "not_higher: ELECTION de un nodo de ID >= al mío. higher_id_alive: recibí anuncio de un ID menor. invalid_lease: el lease anunciado no existe en MongoDB. mongo_unavailable: sin quórum para validar. unknown_peer: emisor fuera de la lista de pares. lower_id / peer_not_verified: PREEMPT inválido."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "title": "STATUS",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            {
+              "required": ["state", "leader", "assignments", "can_assign"],
+              "properties": {
+                "type": { "const": "STATUS" },
+                "state": { "type": "string", "enum": ["SEGUIDOR", "CANDIDATO", "LIDER"] },
+                "leader": { "type": ["integer", "null"] },
+                "assignments": { "type": "array", "items": { "$ref": "#/$defs/EntradaAsignacion" } },
+                "can_assign": { "type": "boolean", "description": "`true` solo si el nodo es líder y su lease sigue vigente en MongoDB." }
+              }
+            }
+          ]
+        },
+        {
+          "title": "ASSIGNED",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["entry"], "properties": { "type": { "const": "ASSIGNED" }, "entry": { "$ref": "#/$defs/EntradaAsignacion" } } }
+          ]
+        },
+        {
+          "title": "NOT_LEADER",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["leader"], "properties": { "type": { "const": "NOT_LEADER" }, "leader": { "type": ["integer", "null"], "description": "Líder conocido por el nodo, si lo hay." } } }
+          ]
+        },
+        {
+          "title": "REJECTED",
+          "allOf": [
+            { "$ref": "#/$defs/Comun" },
+            { "required": ["reason"], "properties": { "type": { "const": "REJECTED" }, "reason": { "type": "string", "const": "lease_or_database_unavailable" } } }
+          ]
+        },
+        {
+          "title": "ERROR",
+          "description": "Petición malformada o tipo desconocido. Si el JSON no se puede leer, la respuesta solo contiene `type` y `reason`.",
+          "type": "object",
+          "required": ["type", "reason"],
+          "properties": { "type": { "const": "ERROR" }, "reason": { "type": "string" } }
+        }
+      ]
+    },
+    "EntradaAsignacion": {
+      "type": "object",
+      "required": ["op_id", "resource", "node", "epoch", "lamport", "created_at"],
+      "properties": {
+        "op_id": { "type": "string" },
+        "resource": { "type": "string" },
+        "node": { "type": "integer" },
+        "epoch": { "type": "integer" },
+        "lamport": { "type": "integer" },
+        "created_at": { "type": "string", "description": "Fecha ISO 8601 (serializada con str())." }
+      }
+    }
+  }
+}

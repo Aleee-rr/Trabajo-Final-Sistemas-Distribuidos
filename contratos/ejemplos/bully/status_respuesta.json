@@ -1,0 +1,1 @@
+{"type": "STATUS", "from": 3, "epoch": 4, "lamport": 312, "state": "LIDER", "leader": 3, "assignments": [], "can_assign": true}

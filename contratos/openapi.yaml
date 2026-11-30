@@ -1,0 +1,494 @@
+openapi: 3.1.0
+info:
+  title: Coordinador de Recursos Distribuidos
+  version: 1.0.0
+  description: |
+    Contrato de la API REST síncrona entre los **agentes de borde** y el **coordinador central**
+    (Sistema de Gestión Distribuida de Recursos de Borde, Sistemas Distribuidos Modernos).
+
+    **Reglas generales**
+
+    - Transporte: HTTP/1.1 + JSON (`application/json`, UTF-8). Puerto 8000 en cada nodo (red Tailscale).
+    - Los tres nodos exponen la misma API, pero **solo el líder** (el nodo que posee un *lease* vigente en
+      `recursos_borde.coordinacion`) acepta `POST /v1/metrics` y `POST /v1/assignments`.
+      Un nodo que no es líder responde `409 NOT_LEADER`; el cliente debe probar el siguiente nodo de `COORD_URLS`.
+    - `GET /v1/health` y `GET /v1/sagas/{saga_id}` se pueden consultar en cualquier nodo.
+    - Todos los mensajes llevan un valor de reloj lógico de Lamport (`lamport`). Cada servidor aplica
+      `L = max(L_local, L_recibido) + 1` al recibirlo y devuelve su reloj en la respuesta.
+    - Los errores de `HTTPException` usan el sobre de FastAPI: `{"detail": ...}`.
+    - Versionado por ruta (`/v1/`). Los cambios que rompan compatibilidad requieren `/v2/`.
+servers:
+  - url: http://100.103.197.36:8000
+    description: Nodo 1 (Tailscale)
+  - url: http://100.109.167.107:8000
+    description: Nodo 2 (Tailscale)
+  - url: http://100.104.202.47:8000
+    description: Nodo 3 (Tailscale)
+tags:
+  - name: Salud
+  - name: Métricas
+  - name: Asignaciones
+  - name: Sagas
+paths:
+  /v1/health:
+    get:
+      tags: [Salud]
+      summary: Estado del nodo
+      description: Indica si el nodo responde y si tiene el liderazgo vigente. No requiere ser líder.
+      operationId: health
+      responses:
+        "200":
+          description: Nodo operativo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                ok: true
+                node_id: 3
+                lider: true
+                lamport: 412
+  /v1/metrics:
+    post:
+      tags: [Métricas]
+      summary: Reportar métricas del agente (solo líder)
+      description: |
+        Un agente reporta CPU y memoria usada. El líder actualiza `metricas` (upsert por `node_id`),
+        avanza su reloj de Lamport y, **si existe una asignación confirmada pendiente de entrega** para ese nodo,
+        la devuelve en `assignment` marcándola como entregada (entrega *piggyback*, una sola vez).
+        El campo `assignment` es `null` cuando no hay nada pendiente.
+      operationId: recibirMetricas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Metricas"
+            example:
+              node_id: 1
+              lamport: 57
+              cpu_pct: 12.5
+              mem_mb: 734.2
+      responses:
+        "200":
+          description: Métricas aceptadas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetricasAck"
+              examples:
+                sinAsignacion:
+                  summary: Sin asignaciones pendientes
+                  value:
+                    ack: true
+                    node_id: 1
+                    lamport: 58
+                    assignment: null
+                conAsignacion:
+                  summary: Con asignación confirmada pendiente
+                  value:
+                    ack: true
+                    node_id: 1
+                    lamport: 61
+                    assignment:
+                      saga_id: 6f2c1a4e-0b7d-4a55-9d3c-2a8f5b1c9e10
+                      node_id: 1
+                      recurso: memoria_mb
+                      cantidad: 128
+                      entregada: true
+                      ts_entrega: 1764456123.52
+        "409":
+          $ref: "#/components/responses/NotLeader"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /v1/assignments:
+    post:
+      tags: [Asignaciones]
+      summary: Solicitar una asignación de recursos (solo líder)
+      description: |
+        Registra una solicitud de asignación y la **publica en la cola `allocations`** del broker como un evento
+        `allocation_request`. La respuesta `202 Accepted` solo confirma que el broker aceptó el mensaje
+        (con *publisher confirms*); **la Saga se ejecuta de forma asíncrona** y su resultado se consulta con
+        `GET /v1/sagas/{request_id}`.
+
+        **Idempotencia.** Si el cliente envía `message_id`, ese valor se usa como `request_id` (y como `saga_id`).
+        Reenviar la misma solicitud con el mismo `message_id` es seguro: el consumidor descarta duplicados
+        (`mensajes_procesados`) y la Saga se ejecuta una sola vez. Si se omite, el servidor genera un UUID v4.
+
+        **Inyección de fallos (pruebas de caos).** `falla_en_paso` ∈ {1, 2, 3} fuerza un fallo simulado en el paso
+        indicado de la Saga para verificar la compensación.
+
+        **Orden causal.** El consumidor agrupa los eventos en una ventana de `VENTANA_S` segundos (3 s por defecto)
+        y los procesa ordenados por `(lamport, node_id)`.
+      operationId: crearAsignacion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Solicitud"
+            examples:
+              minima:
+                summary: Solicitud mínima (valores por defecto)
+                value:
+                  node_id: 1
+                  lamport: 120
+              completa:
+                summary: Solicitud idempotente con lote
+                value:
+                  node_id: 2
+                  lamport: 121
+                  recurso: cpu_cores
+                  cantidad: 1
+                  lote: prueba-concurrencia-01
+                  message_id: req-2-0001
+              conFalla:
+                summary: Fallo simulado en el paso 3 (compensación)
+                value:
+                  node_id: 2
+                  lamport: 130
+                  recurso: memoria_mb
+                  cantidad: 256
+                  falla_en_paso: 3
+      responses:
+        "202":
+          description: Solicitud aceptada y publicada en el broker.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsignacionAceptada"
+              example:
+                accepted: true
+                request_id: req-2-0001
+                lamport: 122
+        "400":
+          description: "`falla_en_paso` fuera del conjunto {1, 2, 3}."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorTexto"
+              example:
+                detail: falla_en_paso debe ser 1, 2 o 3
+        "409":
+          $ref: "#/components/responses/NotLeader"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          description: |
+            El broker (RabbitMQ) no está disponible tras los reintentos. La solicitud **no** fue aceptada;
+            el cliente puede reintentar con el mismo `message_id`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBroker"
+              example:
+                detail:
+                  error: BROKER_UNAVAILABLE
+                  mensaje: no se pudo publicar
+  /v1/sagas/{saga_id}:
+    get:
+      tags: [Sagas]
+      summary: Consultar el estado de una Saga
+      description: |
+        Devuelve la Saga creada para una solicitud (`saga_id` = `request_id` = `message_id` del evento).
+        La Saga **no existe hasta que el consumidor procesa el evento**, por lo que una consulta inmediata
+        tras el `202` puede devolver `404`; conviene reintentar durante unos segundos.
+        No requiere ser líder.
+      operationId: consultarSaga
+      parameters:
+        - name: saga_id
+          in: path
+          required: true
+          description: Identificador devuelto como `request_id` en `POST /v1/assignments`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Saga encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Saga"
+              examples:
+                completada:
+                  summary: Saga completada
+                  value:
+                    saga_id: req-2-0001
+                    estado: COMPLETADA
+                    origen: 2
+                    recurso: cpu_cores
+                    cantidad: 1
+                    lamport: 121
+                    pasos:
+                      - { paso: 1_RESERVAR, estado: INICIADO, t: 1764456120.10 }
+                      - { paso: 1_RESERVAR, estado: OK, t: 1764456120.12 }
+                      - { paso: 2_REPLICAR, estado: INICIADO, t: 1764456120.13 }
+                      - { paso: 2_REPLICAR, estado: OK, t: 1764456120.21 }
+                      - { paso: 3_CONFIRMAR, estado: INICIADO, t: 1764456120.22 }
+                      - { paso: 3_CONFIRMAR, estado: OK, t: 1764456120.24 }
+                compensada:
+                  summary: Saga compensada por fallo en el paso 3
+                  value:
+                    saga_id: 9b0e7c1d-3f10-4e0a-8f6a-1c5d2b7a4e33
+                    estado: COMPENSADA
+                    origen: 2
+                    recurso: memoria_mb
+                    cantidad: 256
+                    lamport: 130
+                    error: falla simulada en el paso 3
+                    pasos:
+                      - { paso: 1_RESERVAR, estado: INICIADO, t: 1764456200.10 }
+                      - { paso: 1_RESERVAR, estado: OK, t: 1764456200.12 }
+                      - { paso: 2_REPLICAR, estado: INICIADO, t: 1764456200.13 }
+                      - { paso: 2_REPLICAR, estado: OK, t: 1764456200.21 }
+                      - { paso: 3_CONFIRMAR, estado: INICIADO, t: 1764456200.22 }
+                      - { paso: 2_REPLICAR, estado: COMPENSADO, t: 1764456200.30 }
+                      - { paso: 1_RESERVAR, estado: COMPENSADO, t: 1764456200.33 }
+        "404":
+          description: No existe una Saga con ese identificador (o aún no fue procesada).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorTexto"
+              example:
+                detail: Saga no encontrada
+components:
+  responses:
+    NotLeader:
+      description: El nodo consultado no posee el liderazgo vigente. El cliente debe probar otro nodo.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorNotLeader"
+          example:
+            detail:
+              error: NOT_LEADER
+              node_id: 1
+              mensaje: Este nodo no tiene el liderazgo vigente
+    ValidationError:
+      description: |
+        El cuerpo no cumple el esquema (campo faltante, tipo o rango incorrecto). La validación ocurre
+        **antes** de comprobar el liderazgo, por lo que un cuerpo inválido produce 422 incluso en un nodo no líder.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPValidationError"
+  schemas:
+    Health:
+      type: object
+      required: [ok, node_id, lider, lamport]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        node_id:
+          type: integer
+          description: Identificador del nodo que responde (1, 2 o 3).
+        lider:
+          type: boolean
+          description: "`true` si el nodo posee un lease vigente."
+        lamport:
+          type: integer
+          minimum: 0
+    Metricas:
+      type: object
+      required: [node_id, lamport, cpu_pct, mem_mb]
+      properties:
+        node_id:
+          type: integer
+          description: Nodo que origina el reporte.
+        lamport:
+          type: integer
+          minimum: 0
+          description: Reloj de Lamport del agente en el momento del envío.
+        cpu_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Uso de CPU en porcentaje.
+        mem_mb:
+          type: number
+          minimum: 0
+          description: Memoria usada en MB.
+    MetricasAck:
+      type: object
+      required: [ack, node_id, lamport, assignment]
+      properties:
+        ack:
+          type: boolean
+          const: true
+        node_id:
+          type: integer
+        lamport:
+          type: integer
+          minimum: 0
+          description: Reloj del coordinador tras `observe(lamport)`. El agente debe hacer `observe` de este valor.
+        assignment:
+          description: Asignación confirmada pendiente de entrega, o `null`.
+          oneOf:
+            - $ref: "#/components/schemas/Notificacion"
+            - type: "null"
+    Notificacion:
+      type: object
+      description: Notificación de una asignación confirmada (colección `notificaciones`).
+      required: [saga_id, node_id, recurso, cantidad, entregada]
+      properties:
+        saga_id:
+          type: string
+        node_id:
+          type: integer
+        recurso:
+          type: string
+        cantidad:
+          type: integer
+          exclusiveMinimum: 0
+        entregada:
+          type: boolean
+          description: Siempre `true` en la respuesta (se marca al entregarla).
+        ts_entrega:
+          type: number
+          description: Epoch UNIX (segundos) de la entrega.
+    Solicitud:
+      type: object
+      required: [node_id, lamport]
+      properties:
+        node_id:
+          type: integer
+          description: Nodo **origen** del recurso que se reserva.
+        lamport:
+          type: integer
+          minimum: 0
+        recurso:
+          type: string
+          default: memoria_mb
+          description: |
+            Recurso a asignar. Valores soportados por el inventario: `cpu_cores`, `memoria_mb`,
+            `ancho_banda_mbps`. El servidor **no** valida el valor en la API; un recurso desconocido
+            hace que la Saga termine en `COMPENSADA`.
+          examples: [memoria_mb, cpu_cores, ancho_banda_mbps]
+        cantidad:
+          type: integer
+          exclusiveMinimum: 0
+          default: 128
+          description: Cantidad en la unidad del recurso.
+        falla_en_paso:
+          type: [integer, "null"]
+          description: "Solo pruebas de caos. Valores válidos: 1, 2 o 3 (otro valor produce 400)."
+        lote:
+          type: [string, "null"]
+          description: Etiqueta libre para agrupar solicitudes de una misma prueba.
+        message_id:
+          type: [string, "null"]
+          description: Clave de idempotencia opcional; se usa como `request_id` y `saga_id`.
+    AsignacionAceptada:
+      type: object
+      required: [accepted, request_id, lamport]
+      properties:
+        accepted:
+          type: boolean
+          const: true
+        request_id:
+          type: string
+          description: Identificador de la solicitud; coincide con el `saga_id`.
+        lamport:
+          type: integer
+          minimum: 0
+    Saga:
+      type: object
+      required: [saga_id, estado, origen, recurso, cantidad, lamport, pasos]
+      properties:
+        saga_id:
+          type: string
+        estado:
+          type: string
+          enum: [EN_CURSO, COMPLETADA, COMPENSADA]
+        origen:
+          type: integer
+          description: Nodo origen de la reserva.
+        recurso:
+          type: string
+        cantidad:
+          type: integer
+        lamport:
+          type: integer
+          description: Lamport del evento `allocation_request` que originó la Saga.
+        pasos:
+          type: array
+          description: Bitácora cronológica de los pasos (incluye las compensaciones).
+          items:
+            $ref: "#/components/schemas/PasoSaga"
+        error:
+          type: string
+          description: Causa del fallo; solo presente cuando `estado` = `COMPENSADA`.
+    PasoSaga:
+      type: object
+      required: [paso, estado, t]
+      properties:
+        paso:
+          type: string
+          enum: [1_RESERVAR, 2_REPLICAR, 3_CONFIRMAR]
+        estado:
+          type: string
+          enum: [INICIADO, OK, COMPENSADO]
+        t:
+          type: number
+          description: Epoch UNIX (segundos).
+    ErrorNotLeader:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: object
+          required: [error, node_id, mensaje]
+          properties:
+            error:
+              type: string
+              const: NOT_LEADER
+            node_id:
+              type: integer
+              description: Nodo que respondió.
+            mensaje:
+              type: string
+    ErrorBroker:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: object
+          required: [error, mensaje]
+          properties:
+            error:
+              type: string
+              const: BROKER_UNAVAILABLE
+            mensaje:
+              type: string
+    ErrorTexto:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationError"
+    ValidationError:
+      type: object
+      required: [loc, msg, type]
+      properties:
+        loc:
+          type: array
+          items:
+            anyOf:
+              - type: string
+              - type: integer
+        msg:
+          type: string
+        type:
+          type: string
+        input: {}
+        ctx:
+          type: object

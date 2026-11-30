@@ -1,0 +1,11 @@
+{
+  "message_id": "0d3f6c52-8a41-4b7e-9c2d-5e1f7a9b3c44",
+  "type": "metrics",
+  "node_id": 1,
+  "lamport": 58,
+  "ts": "2026-11-25T14:00:05.871203+00:00",
+  "payload": {
+    "cpu_pct": 12.5,
+    "mem_mb": 734.2
+  }
+}
