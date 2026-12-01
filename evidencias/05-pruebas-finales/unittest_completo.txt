@@ -1,0 +1,82 @@
+test_eleccion_caida_y_regreso (test_bully.TestBully.test_eleccion_caida_y_regreso) ... 18:06:36 [nodo 3 | CANDIDATO | epoch=0] INICIO ELECCION BULLY
+18:06:36 [nodo 3 | LIDER | epoch=1] GANÉ LA ELECCIÓN: lease w=majority confirmado
+18:06:36 [nodo 1 | SEGUIDOR | epoch=1] ACEPTO coordinador 3 (epoch 1)
+18:06:36 [nodo 3 | LIDER | epoch=1] nodo 1 RESPONDE
+18:06:36 [nodo 2 | SEGUIDOR | epoch=1] ACEPTO coordinador 3 (epoch 1)
+18:06:36 [nodo 3 | LIDER | epoch=1] nodo 2 RESPONDE
+18:06:37 [nodo 2 | CANDIDATO | epoch=1] INICIO ELECCION BULLY
+18:06:37 [nodo 1 | CANDIDATO | epoch=1] INICIO ELECCION BULLY
+18:06:37 [nodo 1 | CANDIDATO | epoch=1] nodo 2 RESPONDE
+18:06:38 [nodo 2 | CANDIDATO | epoch=1] nodo 3 NO RESPONDE
+18:06:38 [nodo 1 | CANDIDATO | epoch=1] nodo 3 NO RESPONDE
+18:06:38 [nodo 2 | LIDER | epoch=2] GANÉ LA ELECCIÓN: lease w=majority confirmado
+18:06:38 [nodo 1 | CANDIDATO | epoch=1] Hay nodo de mayor ID; espero anuncio valido
+18:06:38 [nodo 1 | SEGUIDOR | epoch=2] ACEPTO coordinador 2 (epoch 2)
+18:06:38 [nodo 2 | LIDER | epoch=2] nodo 1 RESPONDE
+18:06:38 [nodo 3 | CANDIDATO | epoch=0] INICIO ELECCION BULLY
+18:06:38 [nodo 3 | CANDIDATO | epoch=0] Solicitando cesion al nodo 2 de ID menor
+18:06:38 [nodo 2 | LIDER | epoch=2] nodo 3 RESPONDE
+18:06:38 [nodo 2 | SEGUIDOR | epoch=2] DEJO DE SER LIDER: reaparecio un nodo de mayor ID
+18:06:38 [nodo 3 | CANDIDATO | epoch=0] nodo 2 RESPONDE
+18:06:39 [nodo 3 | CANDIDATO | epoch=0] INICIO ELECCION BULLY
+18:06:39 [nodo 3 | LIDER | epoch=3] GANÉ LA ELECCIÓN: lease w=majority confirmado
+18:06:39 [nodo 1 | SEGUIDOR | epoch=3] ACEPTO coordinador 3 (epoch 3)
+18:06:39 [nodo 3 | LIDER | epoch=3] nodo 1 RESPONDE
+18:06:39 [nodo 2 | SEGUIDOR | epoch=3] ACEPTO coordinador 3 (epoch 3)
+ok
+test_lease_caido_no_autoriza_asignacion (test_bully.TestBully.test_lease_caido_no_autoriza_asignacion) ... 18:06:41 [nodo 3 | CANDIDATO | epoch=0] INICIO ELECCION BULLY
+18:06:41 [nodo 3 | LIDER | epoch=1] GANÉ LA ELECCIÓN: lease w=majority confirmado
+18:06:41 [nodo 3 | LIDER | epoch=1] ASSIGN RECHAZADO: fencing
+18:06:41 [nodo 3 | SEGUIDOR | epoch=1] DEJO DE SER LIDER: perdio el fencing
+18:06:41 [nodo 3 | SEGUIDOR | epoch=1] nodo 1 NO RESPONDE
+ok
+test_a_domina (test_conflictos.TestConflictos.test_a_domina) ... ok
+test_b_domina (test_conflictos.TestConflictos.test_b_domina) ... ok
+test_base_distinta_se_rechaza (test_conflictos.TestConflictos.test_base_distinta_se_rechaza) ... ok
+test_concurrencia (test_conflictos.TestConflictos.test_concurrencia) ... ok
+test_crear_propuesta_no_modifica_original (test_conflictos.TestConflictos.test_crear_propuesta_no_modifica_original) ... ok
+test_empate_gana_menor_id (test_conflictos.TestConflictos.test_empate_gana_menor_id) ... ok
+test_iguales (test_conflictos.TestConflictos.test_iguales) ... ok
+test_mayor_lamport (test_conflictos.TestConflictos.test_mayor_lamport) ... ok
+test_operaciones_duplicadas_se_rechazan (test_conflictos.TestConflictos.test_operaciones_duplicadas_se_rechazan) ... ok
+test_recurso_distinto_se_rechaza (test_conflictos.TestConflictos.test_recurso_distinto_se_rechaza) ... ok
+test_union (test_conflictos.TestConflictos.test_union) ... ok
+test_vector_invalido_se_rechaza (test_conflictos.TestConflictos.test_vector_invalido_se_rechaza) ... ok
+test_ejemplos (test_contratos.TestBullyTCP.test_ejemplos) ... ok
+test_esquema_valido (test_contratos.TestBullyTCP.test_esquema_valido) ... ok
+test_mensajes_del_codigo (test_contratos.TestBullyTCP.test_mensajes_del_codigo) ... ok
+test_rechaza_mensajes_invalidos (test_contratos.TestBullyTCP.test_rechaza_mensajes_invalidos) ... ok
+test_ejemplos_validos (test_contratos.TestEventos.test_ejemplos_validos) ... ok
+test_esquema_valido (test_contratos.TestEventos.test_esquema_valido) ... ok
+test_eventos_generados_por_el_codigo_cumplen_el_esquema (test_contratos.TestEventos.test_eventos_generados_por_el_codigo_cumplen_el_esquema)
+Usa common.mq.nuevo_evento (el productor real) con los payloads reales de api.py, agente.py y worker.py. ... ok
+test_rechaza_eventos_mal_formados (test_contratos.TestEventos.test_rechaza_eventos_mal_formados) ... ok
+test_ejemplos_en_linea_cumplen_su_esquema (test_contratos.TestOpenAPI.test_ejemplos_en_linea_cumplen_su_esquema)
+Cada `example(s)` de peticiones y respuestas debe validar contra el esquema declarado. ... ok
+test_esquemas_son_json_schema_validos (test_contratos.TestOpenAPI.test_esquemas_son_json_schema_validos) ... ok
+test_json_es_copia_exacta_del_yaml (test_contratos.TestOpenAPI.test_json_es_copia_exacta_del_yaml) ... ok
+test_metricas_rechaza_rangos_invalidos (test_contratos.TestOpenAPI.test_metricas_rechaza_rangos_invalidos) ... ok
+test_rutas_esperadas (test_contratos.TestOpenAPI.test_rutas_esperadas) ... ok
+test_solicitud_rechaza_cuerpos_invalidos (test_contratos.TestOpenAPI.test_solicitud_rechaza_cuerpos_invalidos) ... ok
+test_todas_las_referencias_se_resuelven (test_contratos.TestOpenAPI.test_todas_las_referencias_se_resuelven) ... ok
+test_percentil_rango_mas_cercano (test_pruebas_helpers.TestEstadistica.test_percentil_rango_mas_cercano) ... ok
+test_reloj_lamport (test_pruebas_helpers.TestEstadistica.test_reloj_lamport) ... ok
+test_resumen (test_pruebas_helpers.TestEstadistica.test_resumen) ... ok
+test_caso_correcto (test_pruebas_helpers.TestEvaluarInvariantes.test_caso_correcto) ... ok
+test_detecta_error_distinto_en_compensadas (test_pruebas_helpers.TestEvaluarInvariantes.test_detecta_error_distinto_en_compensadas) ... ok
+test_detecta_historial_inconsistente (test_pruebas_helpers.TestEvaluarInvariantes.test_detecta_historial_inconsistente) ... ok
+test_detecta_invariante_violado (test_pruebas_helpers.TestEvaluarInvariantes.test_detecta_invariante_violado) ... ok
+test_detecta_sobreasignacion (test_pruebas_helpers.TestEvaluarInvariantes.test_detecta_sobreasignacion) ... ok
+test_failover_409_a_202 (test_pruebas_helpers.TestHTTP.test_failover_409_a_202) ... 18:06:42 [nodo 3 | SEGUIDOR | epoch=1] nodo 2 NO RESPONDE
+ok
+test_ningun_nodo_responde (test_pruebas_helpers.TestHTTP.test_ningun_nodo_responde) ... ok
+test_p13_corrida_completa_contra_servidor_falso (test_pruebas_helpers.TestHTTP.test_p13_corrida_completa_contra_servidor_falso)
+404 hasta la 3.a consulta y luego COMPLETADA, como hace el sistema real por la ventana. ... ok
+test_p13_reporta_saga_compensada_como_error (test_pruebas_helpers.TestHTTP.test_p13_reporta_saga_compensada_como_error) ... ok
+test_la_demanda_siempre_supera_lo_libre (test_pruebas_helpers.TestPlanSobreasignacion.test_la_demanda_siempre_supera_lo_libre) ... ok
+test_sin_capacidad_aborta (test_pruebas_helpers.TestPlanSobreasignacion.test_sin_capacidad_aborta) ... ok
+
+----------------------------------------------------------------------
+Ran 43 tests in 9.697s
+
+OK
